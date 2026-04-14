@@ -1,0 +1,402 @@
+---
+title: "Modul 3_Kel 11_24A_ANMUL"
+author: "DIAN R.I (24031554047) AFIFAH (24031554202)"
+date: "2026-04-12"
+output: html_document
+---
+# Perbandingan Metode Clustering Algoritma pada Dataset Dry Bean  Menggunakan Evaluasi Silhoutte Score
+
+```{r}
+#install.packages("readxl")
+#install.packages("cluster")
+#install.packages("dbscan")
+#install.packages("ppclust")
+#install.packages("aricode")
+#install.packages("ggplot2")
+#install.packages("dplyr")
+```
+
+```{r}
+#install.packages("factoextra")
+#install.packages("fpc")
+#install.packages("e1071")
+```
+
+```{r}
+#install.packages("MeanShift")
+```
+
+## Import Library
+```{r}
+library(readxl)
+library(cluster)
+library(factoextra)
+library(fpc)
+library(dbscan)
+library(e1071)
+library(ppclust)
+library(aricode)
+library(dplyr)
+library(ggplot2)
+
+```
+
+## Load Data
+```{r}
+data <- Dry_Bean_Dataset <- read_excel("~/KULI/SEMESTER 4/ANALISIS MULTIVARIAT/DryBeanDataset/Dry_Bean_Dataset.xlsx")
+View(Dry_Bean_Dataset)
+
+str(data)
+summary(data)
+data
+```
+Dataset yang digunakan dalam analisis perbandingan ini adalah Dry Bean Dataset dari UCI Machine Learning Repository yang terdiri dari 13.611 data dan 17 variabel, meliputi 16 fitur numerik yang merepresentasikan karakteristik morfologi biji kacang dan 1 variabel target (class) yang tidak digunakan karena pendekatan yang diterapkan adalah unsupervised learning. Data terlebih dahulu melalui tahap preprocessing berupa normalisasi untuk menyamakan skala fitur, kemudian dianalisis menggunakan beberapa metode clustering, yaitu K-Means, K-Medoids (K-Median), DBSCAN, Mean Shift, dan Fuzzy C-Means (FCM), dengan tujuan membandingkan kinerja masing-masing algoritma dalam mengelompokkan data berdasarkan kemiripan karakteristiknya. Evaluasi dilakukan menggunakan Silhouette Score untuk mengukur kualitas hasil clustering, di mana nilai yang lebih tinggi menunjukkan pemisahan cluster yang lebih baik dan digunakan sebagai dasar dalam menentukan metode clustering terbaik.
+
+## Pre Processing
+```{r}
+# buang kolom label (Class)
+data_clust <- data[, -ncol(data)]
+
+# scaling
+data_scaled <- scale(data_clust)
+
+data_scaled
+summary(data_scaled)
+```
+Pada tahap preprocessing, melakukan penghapusan variabel target dahulu sehingga analisis hanya pada 16 fitur numerik yang digunakan dalam proses clustering. Selanjutnya, data dinormalisasi menggunakan metode standardization dengan fungsi scale() di R. Hasil ringkasan menunjukkan bahwa seluruh fitur telah berhasil distandarisasi dengan baik, yang ditandai oleh nilai mean ≈ 0 pada setiap variabel. Selain itu, rentang nilai minimum dan maksimum yang bervariasi menunjukkan adanya perbedaan sebaran data pada masing-masing fitur, namun setelah proses scaling, perbedaan skala antar variabel telah dihilangkan. Tahapan ini penting dilakukan agar tidak ada fitur yang mendominasi dalam perhitungan jarak pada algoritma clustering seperti K-Means, K-Medoids, DBSCAN, Mean Shift, maupun Fuzzy C-Means, sehingga hasil pengelompokan menjadi lebih akurat dan seimbang.
+
+#Cek Misssing Value
+```{r}
+sum(is.na(data))
+```
+
+
+```{r}
+colSums(is.na(data))
+```
+Berdasarkan hasil pemeriksaan missing values, diketahui bahwa seluruh variabel dalam dataset tidak memiliki nilai yang hilang (missing value = 0). Hal ini menunjukkan bahwa dataset dalam kondisi lengkap dan siap digunakan untuk proses analisis lebih lanjut tanpa memerlukan tahapan penanganan data hilang, seperti imputasi atau penghapusan data.
+
+```{r}
+boxplot(data_clust,
+        main = "Boxplot Semua Variabel",
+        las = 2)
+```
+Berdasarkan visualisasi boxplot seluruh variabel, terlihat bahwa sebagian besar fitur memiliki sebaran data yang tidak simetris dan mengandung cukup banyak outlier. Variabel seperti Area dan ConvexArea menunjukkan rentang nilai yang sangat besar dengan banyak titik pencilan di bagian atas, yang mengindikasikan adanya observasi dengan ukuran kacang yang jauh lebih besar dibandingkan mayoritas data. Sementara itu, variabel lain cenderung memiliki rentang yang lebih kecil sehingga tampak “tertekan” di dekat sumbu bawah pada visualisasi. Keberadaan outlier ini dapat memengaruhi hasil analisis clustering, terutama pada metode berbasis jarak seperti K-Means. Oleh karena itu, langkah standardisasi (scaling) yang telah dilakukan sebelumnya menjadi penting untuk mengurangi pengaruh perbedaan skala dan menjaga keseimbangan kontribusi tiap variabel dalam proses pengelompokan.
+
+```{r}
+length(unique(data$Class))
+```
+Berdasarkan hasil perhitungan, diketahui bahwa terdapat 7 kelas unik dalam variabel target pada dataset. Hal ini menunjukkan bahwa secara asli data Dry Bean terbagi ke dalam tujuh jenis kacang yang berbeda. Informasi ini penting sebagai referensi dalam analisis clustering, khususnya saat membandingkan jumlah cluster optimal yang dihasilkan oleh algoritma dengan jumlah kelas sebenarnya. Namun, karena clustering merupakan metode unsupervised learning, jumlah cluster terbaik tidak harus selalu sama dengan jumlah kelas asli, melainkan ditentukan berdasarkan evaluasi seperti Silhouette Score untuk memperoleh pengelompokan yang paling optimal berdasarkan struktur data.
+
+
+## METODE
+### K-Means
+```{r}
+# cari k optimal
+#Elbow Method
+k_values <- 2:7
+wss <- numeric(length(k_values))
+
+for (i in seq_along(k_values)) {
+  k <- k_values[i]
+  km <- kmeans(data_scaled, centers = k, nstart = 25)
+  wss[i] <- km$tot.withinss
+}
+
+# plot
+plot(k_values, wss, type="b", pch=19,
+     xlab="Jumlah Cluster (k)",
+     ylab="Total Within-Cluster Sum of Squares")
+
+# cari elbow (pakai metode sederhana: perubahan terbesar)
+diff_wss <- diff(wss)
+elbow_index <- which.min(diff_wss) + 1
+best_k <- k_values[elbow_index]
+
+# garis vertikal (k optimal)
+abline(v = best_k, col = "red", lty = 2, lwd = 2)
+
+# garis horizontal (nilai WSS di elbow)
+abline(h = wss[elbow_index], col = "blue", lty = 3)
+
+# titik highlight
+points(best_k, wss[elbow_index], pch=19, cex=1.5)
+
+# label
+text(best_k, wss[elbow_index],
+     labels = paste("k =", best_k),
+     pos = 3)
+```
+
+```{r}
+#Silhouette
+library(cluster)
+
+k_values <- 2:10
+sil <- numeric(length(k_values))
+
+for (i in seq_along(k_values)) {
+  k <- k_values[i]
+  km <- kmeans(data_scaled, centers = k, nstart = 25)
+  ss <- silhouette(km$cluster, dist(data_scaled))
+  sil[i] <- mean(ss[, 3])
+}
+
+plot(k_values, sil, type="b", pch=19,
+     xlab="Jumlah Cluster (k)",
+     ylab="Silhouette Score")
+
+# cari k optimal
+best_k <- k_values[which.max(sil)]
+
+# garis vertikal
+abline(v = best_k, col = "red", lty = 2, lwd = 2)
+
+# highlight titik
+points(best_k, max(sil), pch=19, cex=1.5)
+
+# label
+text(best_k, max(sil),
+     labels = paste("k =", best_k),
+     pos = 3)
+```
+Penentuan jumlah cluster optimal dilakukan menggunakan dua metode, yaitu metode Elbow dan Silhouette Score. Pada metode Elbow, terlihat bahwa penurunan nilai Within-Cluster Sum of Squares (WSS) cukup signifikan hingga k = 3, kemudian setelah itu penurunannya mulai melandai, sehingga membentuk titik “siku” pada k = 3. Hal ini menunjukkan bahwa penambahan jumlah cluster di atas nilai tersebut tidak memberikan peningkatan yang signifikan dalam mengurangi variasi dalam cluster. Selanjutnya, evaluasi menggunakan Silhouette Score juga menunjukkan bahwa nilai rata-rata silhouette tertinggi diperoleh pada k = 3, yang menandakan bahwa cluster yang terbentuk memiliki tingkat pemisahan dan kekompakan yang paling baik. Oleh karena itu, dapat disimpulkan bahwa jumlah cluster optimal atau jumlah pusat cluster (centroid) yang paling sesuai untuk data ini adalah sebanyak 3 cluster.
+
+```{r}
+set.seed(123)
+kmeans_model <- kmeans(data_scaled, centers = 3, nstart = 50)
+
+kmeans_cluster <- kmeans_model$cluster
+
+kmeans_cluster
+```
+```{r}
+table(kmeans_cluster)
+```
+Berdasarkan hasil penerapan algoritma K-Means dengan jumlah cluster optimal sebanyak 3 (k = 3), diperoleh distribusi anggota cluster yang cukup berbeda. Cluster 1 memiliki 5.507 data, cluster 2 sebanyak 524 data, dan cluster 3 merupakan yang terbesar dengan 7.580 data. Perbedaan jumlah anggota ini menunjukkan bahwa struktur data tidak tersebar secara merata, di mana cluster 2 cenderung merepresentasikan kelompok yang lebih kecil atau lebih spesifik dibandingkan dua cluster lainnya. Hal ini mengindikasikan adanya variasi karakteristik yang cukup jelas dalam data, sehingga K-Means dapat memisahkan kelompok utama dan kelompok minoritas secara efektif berdasarkan kemiripan fitur yang dimiliki.
+
+### Evaluasi K-Means
+```{r}
+mean_sil_kmeans  <- mean(silhouette(kmeans_cluster, dist(data_scaled))[,3])
+mean_sil_kmeans
+```
+Evaluasi hasil clustering K-Means menggunakan Silhouette Score menghasilkan nilai rata-rata sebesar 0.4047728, yang menunjukkan bahwa kualitas pengelompokan tergolong cukup baik. Nilai ini mengindikasikan bahwa sebagian besar data telah berada pada cluster yang sesuai dan memiliki pemisahan yang cukup jelas antar cluster, meskipun masih terdapat sedikit tumpang tindih. Dengan demikian, penggunaan K-Means dengan k = 3 telah merepresentasikan struktur data secara cukup optimal, namun masih memungkinkan adanya peningkatan kualitas clustering jika dibandingkan dengan metode lain.
+
+
+### K-Median
+```{r}
+kmedian_model <- pam(data_scaled, k = 3)
+
+kmedian_cluster <- kmedian_model$clustering
+
+kmedian_cluster
+```
+
+```{r}
+table(kmedian_cluster)
+```
+Hasil clustering menggunakan metode K-Median (PAM) dengan k = 3 menghasilkan distribusi anggota cluster yang relatif lebih seimbang dibandingkan K-Means, yaitu sebanyak 2.301 data pada cluster 1, 5.679 data pada cluster 2, dan 5.631 data pada cluster 3. Hal ini menunjukkan bahwa metode K-Median mampu membentuk pengelompokan yang cukup stabil dengan pembagian data yang tidak terlalu timpang antar cluster. Selain itu, karena K-Median menggunakan medoid sebagai pusat cluster, metode ini cenderung lebih robust terhadap outlier dibandingkan K-Means, sehingga dapat memberikan representasi cluster yang lebih baik pada data dengan kemungkinan adanya nilai ekstrem.
+
+### Evaluasi K-Median Menggunakan Silhouette Score
+```{r}
+mean_sil_kmedian <- mean(silhouette(kmedian_cluster, dist(data_scaled))[,3])
+mean_sil_kmedian
+```
+Evaluasi hasil clustering menggunakan metode K-Median (PAM) dengan Silhouette Score menghasilkan nilai rata-rata sebesar 0.293367, yang menunjukkan bahwa kualitas pengelompokan berada pada kategori sedang cenderung rendah. Nilai ini mengindikasikan bahwa pemisahan antar cluster belum terlalu jelas dan masih terdapat cukup banyak overlap antar kelompok data. Meskipun metode K-Median lebih robust terhadap outlier karena menggunakan medoid sebagai pusat cluster, dalam kasus ini performanya masih berada di bawah K-Means, sehingga struktur cluster yang dihasilkan kurang optimal dalam merepresentasikan pola data.
+
+
+### DBSCAN
+
+```{r}
+# tentukan MinPts
+minPts <- 17
+
+# hitung kNN distance
+kNNdistplot(data_scaled, k = minPts)
+abline(h = 0.5, col = "red", lty = 2) 
+```
+Penentuan parameter pada metode DBSCAN dilakukan menggunakan grafik k-Nearest Neighbor distance (kNN distance plot) dengan nilai MinPts yang ditentukan berdasarkan jumlah dimensi data. Secara teoritis, nilai minimum MinPts mengikuti aturan MinPts ≥ D + 1, sehingga dengan jumlah variabel sebanyak 16 diperoleh MinPts ≥ 16 + 1 = 17. Oleh karena itu, digunakan nilai MinPts = 17 dalam analisis ini. Berdasarkan grafik kNN distance, terlihat adanya kenaikan jarak yang cukup tajam pada bagian akhir kurva yang menunjukkan batas antara titik dalam cluster dan noise. Garis horizontal pada nilai sekitar ε = 1.7 digunakan sebagai perkiraan parameter epsilon yang optimal. Titik di bawah nilai tersebut cenderung membentuk cluster yang padat, sedangkan titik di atasnya berpotensi menjadi noise. Dengan demikian, kombinasi MinPts = 17 dan ε = 1.7 dipilih karena mampu merepresentasikan struktur kepadatan data dan memisahkan cluster dari noise secara efektif.
+
+```{r}
+dbscan_model <- dbscan(data_scaled, eps = 1.7, minPts = 17)
+
+dbscan_cluster <- dbscan_model$cluster
+
+head(dbscan_cluster)
+```
+
+```{r}
+table(dbscan_cluster)
+```
+Hasil clustering menggunakan metode DBSCAN dengan parameter ε = 1.7 dan MinPts = 17 menghasilkan 3 kelompok, yaitu 2 cluster utama dan 1 kelompok noise (cluster 0). Berdasarkan distribusi data, cluster 1 merupakan kelompok terbesar dengan 12.941 data, diikuti oleh cluster 2 sebanyak 492 data, sementara terdapat 178 data yang tergolong sebagai noise. Jumlah noise yang relatif kecil menunjukkan bahwa sebagian besar data berhasil dikelompokkan dengan baik berdasarkan kepadatan. Hal ini mengindikasikan bahwa DBSCAN dapat mengidentifikasi struktur cluster dan memisahkan outlier tanpa perlu menentukan jumlah cluster di awal, sehingga memberikan hasil pengelompokan yang cukup representatif terhadap pola dalam data.
+
+### Evaluasi DBSCAN Menggunakan Silhouette Score
+```{r}
+cluster <- dbscan_cluster
+data_no_noise <- data_scaled[cluster != 0, ]
+cluster_no_noise <- cluster[cluster != 0]
+
+mean_sil_dbscan  <- mean(silhouette(cluster_no_noise, dist(data_no_noise))[,3])
+mean_sil_dbscan
+```
+Evaluasi hasil clustering menggunakan metode DBSCAN dengan Silhouette Score menghasilkan nilai rata-rata sebesar 0.5694674, yang menunjukkan bahwa kualitas pengelompokan tergolong baik. Nilai ini mengindikasikan bahwa data dalam setiap cluster memiliki tingkat kekompakan yang tinggi dan pemisahan antar cluster yang cukup jelas. Selain itu, perhitungan silhouette dilakukan setelah menghapus data noise (cluster 0), sehingga evaluasi lebih merepresentasikan kualitas cluster utama yang terbentuk. Dengan demikian, DBSCAN dapat menghasilkan struktur cluster yang lebih optimal dibandingkan metode sebelumnya, terutama dalam menangani data berbasis kepadatan dan memisahkan outlier.
+
+### Mean Shift
+
+```{r}
+#install.packages("LPCM")
+library(LPCM)
+#install.packages("ks")
+#install.packages("meanShiftR")
+library(meanShiftR)
+library(ks)
+```
+
+```{r}
+ms_model <- meanShift(data_scaled, bandwidth = rep(3.2, 16))
+
+ms_cluster <- ms_model$assignment
+table(ms_cluster)
+```
+Berdasarkan hasil pemodelan menggunakan algoritma Mean Shift dengan nilai bandwidth sebesar 3.2, diperoleh sebanyak 4 cluster dengan distribusi anggota yang tidak merata. Cluster pertama mendominasi dengan jumlah anggota sebesar 12.017 data, diikuti oleh cluster ketiga sebanyak 1.496 data, sedangkan cluster keempat dan kedua memiliki jumlah anggota yang relatif kecil, masing-masing sebesar 79 dan 18 data. Ketidakseimbangan distribusi ini menunjukkan bahwa sebagian besar data memiliki karakteristik yang sangat mirip sehingga tergabung dalam satu kelompok besar, sementara sebagian kecil data lainnya membentuk cluster yang lebih spesifik dan terpisah. Meskipun demikian, jumlah cluster yang dihasilkan relatif lebih sederhana dan mudah diinterpretasikan. Dengan demikian, penggunaan bandwidth sebesar 3.2 dapat dikatakan cukup efektif dalam mereduksi jumlah cluster menjadi lebih optimal, meskipun masih terdapat perbedaan ukuran cluster yang cukup signifikan.
+
+### Evaluasi Mean Shift Menggunakan Silhouette Score
+```{r}
+sil_ms <- silhouette(ms_cluster, dist(data_scaled))
+
+mean_sil_ms <- mean(sil_ms[,3])
+mean_sil_ms
+```
+Berdasarkan hasil evaluasi menggunakan metode silhouette score, diperoleh nilai rata-rata sebesar 0.3546561 untuk hasil clustering dengan algoritma Mean Shift. Nilai ini menunjukkan bahwa kualitas pemisahan antar cluster berada pada kategori cukup (moderate), di mana sebagian besar data telah tergolong dalam cluster yang sesuai, namun masih terdapat kemungkinan adanya tumpang tindih antar cluster. Jika dibandingkan dengan metode lain, nilai ini tidak tergolong tinggi, sehingga mengindikasikan bahwa struktur cluster yang terbentuk belum sepenuhnya optimal. Meskipun demikian, dengan jumlah cluster yang relatif lebih sedikit dan lebih mudah diinterpretasikan, hasil Mean Shift tetap dapat digunakan sebagai pendekatan alternatif dalam memahami pola data, terutama dalam konteks eksplorasi struktur cluster tanpa menentukan jumlah cluster di awal.
+
+### Fuzzy C-Means
+```{r}
+library(e1071)
+set.seed(123)
+
+fcm_model <- cmeans(
+  data_scaled,
+  centers = 3,
+  m = 2,
+  iter.max = 100,
+  verbose = TRUE
+)
+
+fcm_cluster <- fcm_model$cluster
+
+table(fcm_cluster)
+```
+Berdasarkan hasil pemodelan menggunakan algoritma Fuzzy C-Means (FCM), proses clustering menunjukkan konvergensi pada iterasi ke-81 dengan nilai error akhir sebesar 4.5689825165. Penurunan nilai error yang terjadi secara bertahap dari iterasi awal hingga konvergen menunjukkan bahwa model berhasil mencapai kondisi stabil dalam mengelompokkan data. Dengan jumlah cluster yang ditentukan sebanyak 3 (centers = 3), diperoleh distribusi anggota cluster yang relatif seimbang, yaitu cluster 1 sebanyak 4.230 data, cluster 2 sebanyak 4.174 data, dan cluster 3 sebanyak 5.206 data. Distribusi yang cukup merata ini mengindikasikan bahwa struktur data dapat dibagi ke dalam tiga kelompok utama dengan karakteristik yang cukup jelas. Selain itu, sebagai metode soft clustering, FCM memungkinkan setiap data memiliki derajat keanggotaan pada lebih dari satu cluster, sehingga hasil pengelompokan menjadi lebih fleksibel dalam merepresentasikan kompleksitas pola data dibandingkan metode hard clustering seperti K-Means.
+
+```{r}
+membership <- fcm_model$membership
+head(membership)
+```
+Berdasarkan output matriks membership dari algoritma Fuzzy C-Means (FCM), setiap data memiliki derajat keanggotaan terhadap masing-masing cluster, bukan hanya masuk ke satu cluster secara mutlak. Nilai membership berada pada rentang 0 hingga 1 dan totalnya pada setiap baris bernilai 1, yang menunjukkan proporsi kedekatan suatu data terhadap setiap cluster. Sebagai contoh, pada data pertama memiliki nilai keanggotaan sebesar 0.242 pada cluster 1, 0.150 pada cluster 2, dan 0.608 pada cluster 3, sehingga dapat dikatakan bahwa data tersebut lebih dominan berada pada cluster 3. Pola serupa juga terlihat pada data lainnya, di mana sebagian besar memiliki nilai membership tertinggi pada cluster tertentu, namun tetap memiliki keterkaitan dengan cluster lain. Hal ini menunjukkan bahwa FCM mampu menangkap karakteristik data yang saling tumpang tindih (overlapping).
+
+### Evaluasi Fuzzy C-Means Menggunakan Silhouette Score
+```{r}
+sil_fcm <- silhouette(fcm_cluster, dist(data_scaled))
+mean_sil_fcm <- mean(sil_fcm[,3])
+mean_sil_fcm
+```
+Berdasarkan hasil evaluasi menggunakan silhouette score, diperoleh nilai rata-rata sebesar 0.2231727 untuk hasil clustering dengan algoritma Fuzzy C-Means (FCM). Nilai ini tergolong rendah, yang menunjukkan bahwa kualitas pemisahan antar cluster masih kurang baik. Hal ini mengindikasikan bahwa banyak data yang berada di batas antar cluster atau memiliki kemiripan yang cukup tinggi dengan lebih dari satu cluster, sehingga struktur cluster yang terbentuk cenderung saling tumpang tindih. Kondisi ini sebenarnya sejalan dengan karakteristik FCM sebagai metode soft clustering yang memang mengizinkan adanya keanggotaan ganda pada setiap data. Namun demikian, jika dibandingkan dengan metode lain seperti K-Means atau DBSCAN yang menghasilkan nilai silhouette lebih tinggi, performa FCM dalam memisahkan cluster pada dataset ini dapat dikatakan kurang optimal, sehingga hasilnya lebih cocok digunakan untuk analisis eksploratif daripada sebagai model clustering utama.
+
+
+## Best Methode
+```{r}
+hasil <- data.frame(
+  Metode = c("KMeans", "KMedoids", "DBSCAN", "Mean Shift", "FCM"),
+  Silhouette = c(
+    mean_sil_kmeans,
+    mean_sil_kmedian,
+    mean_sil_dbscan,
+    mean_sil_ms,
+    mean_sil_fcm
+  )
+)
+
+hasil
+```
+```{r}
+best_method <- hasil[which.max(hasil$Silhouette),]
+print(best_method)
+```
+Berdasarkan perbandingan nilai silhouette score dari beberapa metode clustering, diperoleh bahwa metode DBSCAN memiliki nilai tertinggi yaitu sebesar 0.5694715, dibandingkan dengan K-Means (0.4048), K-Medoids (0.2934), Mean Shift (0.3547), dan Fuzzy C-Means (0.2232). Nilai silhouette yang lebih tinggi menunjukkan bahwa DBSCAN dapat menghasilkan cluster dengan tingkat kohesi (kedekatan dalam cluster) yang baik dan separasi (pemisahan antar cluster) yang lebih jelas. Hal ini mengindikasikan bahwa struktur cluster yang terbentuk oleh DBSCAN lebih optimal dalam merepresentasikan pola data dibandingkan metode lainnya. Selain itu, keunggulan DBSCAN dalam mendeteksi noise atau data outlier juga menjadi nilai tambah, karena mampu memisahkan data yang tidak sesuai dengan pola utama tanpa memaksakan ke dalam cluster tertentu. Dengan demikian, dapat disimpulkan bahwa DBSCAN merupakan metode terbaik untuk dataset ini, baik dari segi kualitas clustering maupun kemampuannya dalam menangkap struktur data secara lebih natural.
+
+
+## Eksploratory Data Analysis
+### Cek distribusi cluster
+```{r}
+nrow(data_scaled)
+length(dbscan_cluster)
+```
+
+```{r}
+data_clustered <- as.data.frame(data_scaled)
+data_clustered$Cluster <- as.factor(dbscan_cluster)
+
+head(data_clustered)
+```
+```{r}
+table(data_clustered$Cluster)
+```
+Hasil eksplorasi distribusi cluster menggunakan metode DBSCAN menunjukkan bahwa data terbagi menjadi tiga kelompok, yaitu cluster 0, cluster 1, dan cluster 2. Berdasarkan hasil tabulasi, sebagian besar data tergabung dalam cluster 1 dengan jumlah sebanyak 12.940 observasi, diikuti oleh cluster 2 dengan 492 observasi, dan cluster 0 sebanyak 178 observasi. Dalam konteks DBSCAN, cluster 0 biasanya merepresentasikan noise atau outlier, yaitu data yang tidak termasuk ke dalam kelompok manapun karena memiliki kepadatan yang rendah. Hal ini menunjukkan bahwa mayoritas data memiliki pola yang cukup padat dan seragam sehingga tergabung dalam satu cluster besar, sementara sebagian kecil data memiliki karakteristik yang berbeda dan membentuk cluster kecil atau bahkan dianggap sebagai noise. Ketimpangan distribusi ini mengindikasikan bahwa struktur data cenderung tidak seimbang, dengan satu cluster dominan yang kemungkinan merepresentasikan pola utama dalam dataset.
+
+### Statistik deskriptif per cluster
+```{r}
+#Pisahkan data noise
+data_no_noise <- data_clustered[data_clustered$Cluster != 0, ]
+```
+
+```{r}
+aggregate(. ~ Cluster, data = data_no_noise, mean)
+```
+Berdasarkan hasil statistik deskriptif yang dilakukan dengan mengecualikan cluster 0 (noise), diperoleh dua cluster utama dengan karakteristik yang cukup berbeda. Cluster 1 memiliki nilai rata-rata fitur yang cenderung mendekati nol (karena data telah dinormalisasi) dan sebagian besar bernilai negatif, yang menunjukkan bahwa objek dalam cluster ini memiliki ukuran dan karakteristik yang  lebih kecil atau mendekati rata-rata keseluruhan data. Sebaliknya, cluster 2 memiliki nilai rata-rata yang jauh lebih tinggi pada hampir seluruh fitur, seperti Area, Perimeter, MajorAxisLength, dan MinorAxisLength, yang mengindikasikan bahwa cluster ini terdiri dari objek dengan ukuran jauh lebih besar dibandingkan rata-rata. Perbedaan yang signifikan ini menunjukkan adanya pemisahan yang jelas antar cluster, di mana cluster 1 merepresentasikan kelompok mayoritas dengan karakteristik umum, sedangkan cluster 2 merupakan kelompok minoritas dengan karakteristik lebih ekstrem.
+
+### Bandingkan ukuran cluster
+```{r}
+prop.table(table(data_clustered$Cluster))
+```
+Berdasarkan proporsi ukuran cluster, terlihat bahwa distribusi data sangat tidak seimbang, di mana cluster 1 mendominasi dengan proporsi sebesar 95,08% dari total data, diikuti oleh cluster 2 sebesar 3,61%, dan cluster 0 (noise) hanya sekitar 1,31%. Dominasi cluster 1 menunjukkan bahwa sebagian besar data memiliki karakteristik yang serupa dan membentuk pola utama dalam dataset, sedangkan cluster 2 merupakan kelompok kecil dengan karakteristik yang berbeda atau lebih ekstrem. Sementara itu, keberadaan cluster 0 sebagai noise mengindikasikan adanya sejumlah kecil data yang tidak dapat dikelompokkan karena tidak memenuhi kriteria kepadatan DBSCAN. Distribusi yang tidak seimbang ini memperkuat bahwa struktur data cenderung homogen dengan sedikit variasi khusus di luar pola utama.
+
+## Visualisasi Metode Terbaik (DBSCAN)
+### PCA
+```{r}
+pca <- prcomp(data_scaled)
+data_pca <- as.data.frame(pca$x[,1:2])
+data_pca$Cluster <- as.factor(dbscan_cluster)
+```
+
+```{r}
+library(ggplot2)
+
+ggplot(data_pca, aes(x = PC1, y = PC2, color = Cluster)) +
+  geom_point(alpha = 0.6) +
+  labs(title = "Visualisasi Cluster DBSCAN (PCA)")
+```
+Hasil visualisasi cluster DBSCAN menggunakan reduksi dimensi Principal Component Analysis (PCA) menunjukkan penyebaran data dalam dua komponen utama, yaitu PC1 dan PC2. Dari plot tersebut terlihat bahwa cluster 1 (dominan) membentuk kelompok yang sangat padat dan tersebar di area tengah hingga kiri bawah, menunjukkan bahwa sebagian besar data memiliki karakteristik yang relatif homogen. Sementara itu, cluster 2 membentuk kelompok yang lebih kecil dan terpisah di bagian kanan atas, yang mengindikasikan adanya kelompok dengan karakteristik berbeda atau lebih ekstrem dibandingkan cluster utama. Selain itu, terdapat cluster 0 yang merepresentasikan noise atau outlier, yang tersebar secara acak di sekitar area antar cluster, menandakan data tersebut tidak memiliki kedekatan yang cukup dengan kelompok manapun. Secara keseluruhan, visualisasi ini memperkuat hasil sebelumnya bahwa DBSCAN dapat mengidentifikasi struktur utama data dan memisahkan data yang bersifat noise, meskipun distribusi cluster masih didominasi oleh satu kelompok besar.
+
+### Distribusi Fitur
+```{r}
+ggplot(data_clustered, aes(x = Area, fill = Cluster)) +
+  geom_histogram(bins = 30, alpha = 0.6, position = "identity")
+```
+Berdasarkan visualisasi distribusi fitur Area, terlihat adanya perbedaan yang cukup jelas antar cluster hasil metode DBSCAN. Cluster 1 sebagai kelompok dominan memiliki distribusi nilai Area yang terkonsentrasi di sekitar nilai rendah hingga mendekati rata-rata (sekitar nol karena telah distandardisasi), dengan penyebaran yang cukup lebar namun tetap berada pada rentang yang relatif kecil. Sementara itu, cluster 2 menunjukkan distribusi yang terpisah jauh di sisi kanan dengan nilai Area yang jauh lebih tinggi, menandakan bahwa cluster ini terdiri dari objek dengan ukuran yang lebih besar dibandingkan mayoritas data. Adapun cluster 0 (noise) memiliki frekuensi yang sangat kecil dan tersebar di beberapa bagian, sehingga tidak membentuk pola distribusi yang jelas. Perbedaan distribusi ini memperkuat hasil analisis sebelumnya bahwa DBSCAN berhasil memisahkan kelompok utama dengan karakteristik umum dan kelompok kecil dengan nilai ekstrem berdasarkan fitur Area.
+
+### Boxplot
+```{r}
+ggplot(data_clustered, aes(x = Cluster, y = Area, fill = Cluster)) +
+  geom_boxplot()
+```
+Berdasarkan visualisasi boxplot fitur Area, terlihat perbedaan distribusi yang cukup jelas antar cluster hasil metode DBSCAN. Cluster 2 memiliki median dan rentang nilai yang jauh lebih tinggi dibandingkan cluster lainnya, yang menunjukkan bahwa kelompok ini terdiri dari objek dengan ukuran Area yang lebih besar dan relatif konsisten (variansi lebih kecil dibanding selisih antar cluster). Sementara itu, cluster 1 memiliki median di sekitar nilai negatif hingga mendekati nol dengan sebaran yang lebih lebar, menandakan variasi ukuran yang lebih beragam namun tetap dalam kategori relatif kecil hingga sedang. Cluster 0 (noise) juga memiliki median di sekitar nol, namun ditandai dengan banyaknya outlier yang tersebar hingga nilai tinggi, yang mengindikasikan bahwa data dalam cluster ini tidak memiliki pola yang jelas dan cenderung menyimpang dari struktur utama. Secara keseluruhan, boxplot ini memperkuat bahwa DBSCAN berhasil memisahkan kelompok utama data berdasarkan ukuran Area, dan mengidentifikasi data ekstrem sebagai cluster tersendiri atau noise.
+
+### Heatmap
+```{r}
+library(corrplot)
+cor_matrix <- cor(data_no_noise[, sapply(data_no_noise, is.numeric)])
+head(cor_matrix)
+
+corrplot(cor_matrix, method = "color", tl.col = "black", tl.srt = 90)
+```
+Berdasarkan visualisasi heatmap korelasi, terlihat adanya pola hubungan yang cukup kuat antar beberapa fitur numerik dalam dataset. Fitur yang berkaitan dengan ukuran objek, seperti Area, Perimeter, MajorAxisLength, MinorAxisLength, ConvexArea, dan EquivDiameter, menunjukkan korelasi positif yang sangat tinggi (mendekati 1), yang mengindikasikan bahwa fitur-fitur tersebut saling berkaitan erat dan merepresentasikan dimensi ukuran yang serupa. Sebaliknya, beberapa fitur bentuk seperti Compactness, Roundness, dan ShapeFactor cenderung memiliki korelasi negatif terhadap fitur ukuran, yang menunjukkan bahwa semakin besar ukuran objek, karakteristik bentuk tertentu justru menurun. Selain itu, terdapat juga korelasi yang cukup kuat antar fitur bentuk itu sendiri, baik positif maupun negatif, yang mencerminkan adanya hubungan kompleks dalam mendeskripsikan geometri objek. Secara keseluruhan, heatmap ini menunjukkan adanya potensi redundansi fitur akibat multikolinearitas yang tinggi, sehingga dapat menjadi pertimbangan untuk melakukan reduksi dimensi atau seleksi fitur pada tahap analisis lanjutan.
