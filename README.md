@@ -1,0 +1,2 @@
+# Perbandingan-Clustering-Algoritma-pada-Dataset-Dry-Bean-Menggunakan-Evaluasi-Silhoutte-Score
+Project ini membandingkan algoritma clustering pada DryBean Dataset untuk menemukan metode terbaik dalam mengelompokkan data multivariat tanpa label. Metode yang digunakan meliputi K-Means, K-Median, DBSCAN, Mean Shift, dan Fuzzy C-Means, dengan evaluasi menggunakan Silhouette Score melalui tahap preprocessing, implementasi, dan perbandingan hasil.
